@@ -1,4 +1,4 @@
-module wallet-proto
+module github.com/0x00ge/wallet-proto
 
 go 1.27.0
 
