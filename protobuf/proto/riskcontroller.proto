@@ -1,0 +1,162 @@
+// 使用 proto3 语法定义钱包风控接口。
+syntax = "proto3";
+
+// 本文件中风控消息和服务所属的 Protobuf 命名空间。
+package wallet_proto;
+
+// 引入通用返回码定义。
+import "common.proto";
+
+// Go 导入路径；生成文件的磁盘目录由 bin/compile.sh 的 --go_out 决定。
+option go_package = "wallet-proto/protobuf/pb/riskcontroller";
+
+// 风控服务用于审核的一笔提现交易信息。
+message WithdrawTxList {
+  string business_id = 1; // 发起提现的业务方标识。
+  string request_id = 2; // 业务侧请求唯一标识，用于关联和幂等处理。
+  string chain_id = 3; // 交易所属链的标识。
+  string from = 4; // 提现来源地址。
+  string to = 5; // 提现目标地址。
+  string value = 6; // 提现金额的字符串表示，避免使用浮点数造成精度损失。
+  string contract_address = 7; // 代币合约地址；原生资产可按双方约定留空。
+  string token_id = 8; // 资产或代币标识，具体含义由链适配实现约定。
+  string token_meta = 9; // 代币扩展元数据；其格式由调用方与风控服务约定。
+}
+
+// 批量提交提现交易以供风控审核的请求。
+message riskWithdrawTransactionRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  repeated WithdrawTxList withdraw_txn = 2; // 待审核的提现交易列表。
+}
+
+// 批量提现风控提交的整体响应。
+message riskWithdrawTransactionResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+}
+
+// 单笔离线提现校验的处理状态。
+enum CheckOfflineTxStatus {
+  // 本次离线提现校验通过。
+  CHECK_SUCCESS = 0;
+  // 校验未通过，例如哈希不匹配或记录尚未提交；是否可重试由服务策略决定。
+  CHECK_FAILED = 1;
+  // 该交易此前已经校验通过，本次请求被识别为重复校验。
+  CHECK_DUPLICATE = 2;
+}
+
+// 单笔离线提现交易的校验结果。
+message checkOfflineTxResult {
+  string business_tx_id = 1; // 业务侧交易标识，用于将结果对应回原提现记录。
+  CheckOfflineTxStatus status = 2; // 本笔交易的离线校验状态。
+  string risk_key_hash = 3; // 风控侧计算或记录的风险校验哈希。
+}
+
+// 请求风控服务校验一批离线提现交易。
+message checkOfflineTransactionRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  repeated WithdrawTxList check_offline_txn = 2; // 待校验的离线提现交易列表。
+}
+
+// 一批离线提现校验的响应。
+message checkOfflineTransactionResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  repeated checkOfflineTxResult tx_result = 3; // 各笔交易的独立校验结果。
+}
+
+// 待检查的单个地址。
+message AmlAddress {
+  string address = 1; // 需要执行 AML（反洗钱）风险检查的区块链地址。
+}
+
+// AML 地址检查后返回的地址分类信息。
+message RetAmlAddress {
+  string address = 1; // 被检查的区块链地址。
+  string address_type = 2; // 风险或地址类别；具体取值由风控服务定义。
+}
+
+// 批量 AML 地址检查请求。
+message CheckAmlAddressRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  repeated AmlAddress aml_address = 2; // 待检查的地址列表。
+}
+
+// 批量 AML 地址检查响应。
+message CheckAmlAddressResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  repeated RetAmlAddress ret_aml_address = 3; // 每个地址对应的检查结果或分类信息。
+}
+
+// 待查询风控信息的链上交易。
+message ChainTransaction {
+  string tx_hash = 1; // 链上交易哈希。
+}
+
+// 链上交易检查后返回的交易摘要。
+message RetChainTransaction {
+  string from_address = 1; // 交易发送方地址。
+  string to_address = 2; // 交易接收方地址。
+  string amount = 3; // 转账金额的字符串表示，具体资产单位由链和代币定义。
+  string fee = 4; // 交易手续费的字符串表示，具体单位由链实现约定。
+  uint64 confirms = 5; // 交易所在区块的确认数。
+}
+
+// 批量查询链上交易风控信息的请求。
+message CheckChainTransactionsRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  repeated ChainTransaction chain_txn = 2; // 待查询的交易哈希列表。
+}
+
+// 批量链上交易查询的响应。
+message CheckChainTransactionsResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  repeated RetChainTransaction ret_chain_txn = 3; // 服务端返回的交易摘要列表；与请求项的对应规则由服务实现约定。
+}
+
+// 向风控侧上报用户交易流水及账户金额信息的请求。
+message transactionFlowRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string request_id = 2; // 业务请求唯一标识，用于关联本次流水。
+  string user_address = 3; // 发生资金变动的用户地址。
+  string deposit_amount = 4; // 本次关联的充值金额，使用字符串避免精度损失。
+  string withdraw_amount = 5; // 本次关联的提现金额，使用字符串避免精度损失。
+  string position_amount = 6; // 用户当前或交易后的持仓金额；具体时点及单位由业务约定。
+}
+
+// 交易流水上报的整体响应。
+message transactionFlowResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+}
+
+// 查询提现金额是否通过交易流水/额度策略检查的请求。
+message transactionFlowCheckedRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string withdraw_amount = 2; // 本次需要检查的提现金额，使用字符串表示精确数值。
+}
+
+// 提现交易流水策略检查的响应。
+message transactionFlowCheckedResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  bool is_passed = 3; // true 表示通过策略检查，false 表示未通过。
+}
+
+// 提供 AML、链上交易及提现流水检查能力的风控服务。
+service RiskControllerServices {
+  // 批量检查地址的 AML 风险分类。
+  rpc checkAmlAddress(CheckAmlAddressRequest) returns (CheckAmlAddressResponse) {}
+  // 根据交易哈希批量查询链上交易摘要以供风控判断。
+  rpc checkChainTransactions(CheckChainTransactionsRequest) returns (CheckChainTransactionsResponse) {}
+  // 提交一批提现交易进行风控审核。
+  rpc submitWithdraw(riskWithdrawTransactionRequest) returns (riskWithdrawTransactionResponse) {}
+  // 检查一批离线提现交易及其风控校验状态。
+  rpc checkOfflineWithdraw(checkOfflineTransactionRequest) returns (checkOfflineTransactionResponse) {}
+  // 上报用户的交易流水和金额信息。
+  rpc submitTransactionFlow(transactionFlowRequest) returns (transactionFlowResponse) {}
+  // 检查提现金额是否符合交易流水或额度策略。
+  rpc checkedTransactionFlow(transactionFlowCheckedRequest) returns (transactionFlowCheckedResponse) {}
+}

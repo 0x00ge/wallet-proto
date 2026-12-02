@@ -1,0 +1,121 @@
+// 使用 proto3 语法定义业务系统与钱包中间层之间的接口。
+syntax = "proto3";
+
+// 本文件中业务接入消息和服务所属的 Protobuf 命名空间。
+package wallet_proto;
+
+// 引入通用返回码和公钥定义。
+import "common.proto";
+
+// Go 导入路径；生成文件的磁盘目录由 bin/compile.sh 的 --go_out 决定。
+option go_package = "wallet-proto/protobuf/pb/dapplinkwallet";
+
+
+// 业务方可用的钱包地址及其用途类型。
+message Address{
+  string type = 1; // 地址用途类型，例如 EOA、hot 或 cold；枚举范围由服务约定。
+  string address = 2; // 区块链地址文本。
+}
+
+// 业务方配置的钱包代币信息。
+message Token{
+  uint32 decimals = 1; // 代币精度，即最小单位与展示单位之间的小数位数。
+  string address = 2; // 代币合约地址；原生币可按服务约定使用空值或特定标记。
+  string token_name = 3; // 代币名称或展示名称。
+  string collect_amount = 4; // 触发归集操作的金额阈值；金额格式和单位由业务约定。
+  string cold_amount = 5; // 冷钱包相关金额配置；具体是余额、阈值还是目标金额由服务约定。
+}
+
+// 注册业务方并配置通知回调地址的请求。
+message BusinessRegisterRequest{
+  string  consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string  business_id = 2; // 业务方唯一标识。
+  string  notify_url = 3; // 接收钱包事件通知的业务侧 URL。
+}
+
+// 业务注册请求的整体响应。
+message BusinessRegisterResponse{
+  ReturnCode Code = 1; // 请求处理结果码。
+  string Msg = 2; // 请求处理说明或失败原因。
+}
+
+// 根据一组公钥为指定业务方导出或派生区块链地址的请求。
+message ExportAddressesRequest{
+  string  consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string  business_id = 2; // 请求地址所属的业务方标识。
+  repeated PublicKey public_keys = 3; // 用于生成地址的公钥列表。
+}
+
+// 公钥对应地址的导出结果。
+message ExportAddressesResponse {
+  ReturnCode Code = 1; // 请求处理结果码。
+  string msg = 2; // 请求处理说明或失败原因。
+  repeated Address addresses = 3; // 服务端返回的地址列表；顺序对应关系由服务实现约定。
+}
+
+
+// 业务方提交给钱包处理的一笔提现交易。
+message WithdrawTxn {
+  string business_id = 1; // 发起提现的业务方标识。
+  string request_id = 2; // 业务侧请求唯一标识，用于追踪与幂等处理。
+  string chain_id = 3; // 交易所属链的标识。
+  string from = 4; // 提现资金来源地址。
+  string to = 5; // 提现目标地址。
+  string value = 6; // 提现金额的字符串表示，避免浮点精度损失。
+  string contract_address = 7; // 代币合约地址；原生资产可按双方约定留空。
+  string token_id = 8; // 资产或代币标识，具体含义由链适配实现约定。
+  string token_meta = 9; // 代币或交易扩展元数据；编码格式由调用方与服务约定。
+}
+
+// 批量提交提现交易的请求。
+message withdrawTransactionRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  repeated WithdrawTxn withdraw_txn = 2; // 待提交的钱包提现交易列表。
+}
+
+// 批量提现请求的整体响应。
+message withdrawTransactionResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+}
+
+// 设置业务方关注或管理的代币配置请求。
+message SetTokenAddressRequest{
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string business_id = 2; // 需要更新代币配置的业务方标识。
+  repeated Token token_list = 3; // 本次设置的代币配置列表。
+}
+
+// 设置代币配置的整体响应。
+message SetTokenAddressResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+}
+
+// 为指定业务方申请创建一个新地址的请求。
+message CreateAddressRequest{
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string business_id = 2; // 新地址所属的业务方标识。
+}
+
+// 单个新地址创建操作的响应。
+message CreateAddressResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  string type = 3; // 创建地址的用途类型，例如 EOA、hot 或 cold；具体取值由服务约定。
+  string address = 4; // 新创建的区块链地址。
+}
+
+// 钱包与业务系统之间的中间接入服务。
+service BusinessMiddleWireServices {
+  // 注册业务方及其事件通知回调地址。
+  rpc businessRegister(BusinessRegisterRequest) returns (BusinessRegisterResponse) {}
+  // 设置或更新业务方管理的代币配置。
+  rpc setTokenAddress(SetTokenAddressRequest) returns (SetTokenAddressResponse) {}
+  // 根据公钥批量导出对应地址。
+  rpc exportAddressesByPublicKeys(ExportAddressesRequest) returns (ExportAddressesResponse) {}
+  // 批量提交业务提现交易。
+  rpc withdrawTransaction(withdrawTransactionRequest) returns(withdrawTransactionResponse){}
+  // 为业务方创建一个新地址。
+  rpc createOneAddress(CreateAddressRequest) returns (CreateAddressResponse) {}
+}

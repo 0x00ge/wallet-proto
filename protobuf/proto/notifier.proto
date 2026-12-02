@@ -1,0 +1,52 @@
+// 使用 proto3 语法定义充值、提现通知服务协议。
+syntax = "proto3";
+
+// 本文件中通知消息和服务所属的 Protobuf 命名空间。
+package wallet_proto;
+
+// 引入通用返回码定义。
+import "common.proto";
+
+// Go 导入路径；生成文件的磁盘目录由 bin/compile.sh 的 --go_out 决定。
+option go_package = "wallet-proto/protobuf/pb/notifier";
+
+// 一条充值或提现链上交易的通知数据。
+message depositWithdrawInfo {
+  uint64 block_number = 1; // 交易所在区块的高度。
+  string block_hash = 2; // 交易所在区块的哈希。
+  string tx_hash = 3; // 链上交易哈希。
+  string from_address = 4; // 交易发送方地址。
+  string to_address = 5; // 交易接收方地址。
+  string amount = 6; // 转账金额；使用字符串以避免浮点精度损失，数值单位由链/资产约定。
+  string fee = 7; // 交易手续费；使用字符串承载精确数值，单位由链实现约定。
+  string tx_type = 8; // 业务交易类型，例如充值或提现；具体枚举值由双方约定。
+  string status = 9; // 交易状态；状态字符串的取值集合由通知生产方定义。
+  uint64 confirms = 10; // 当前区块相对于该交易区块的确认数。
+  string token_address = 11; // 交易涉及的代币合约地址；原生币交易可按双方约定留空。
+}
+
+// 业务方提交给通知服务的批量充值/提现通知请求。
+message depositWithdrawNotifyRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  repeated depositWithdrawInfo dw_txn = 2; // 本次请求包含的充值或提现交易列表。
+}
+
+// 服务端对单条通知记录的处理确认信息。
+message RetDwNotifyInfo {
+  uint64 block_number = 1; // 被确认交易所在区块的高度。
+  string block_hash = 2; // 被确认交易所在区块的哈希。
+  string tx_hash = 3; // 被确认的链上交易哈希。
+}
+
+// 充值/提现通知请求的整体处理结果。
+message depositWithdrawNotifyResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  repeated RetDwNotifyInfo ret_dw_txn = 3; // 服务端确认收到或处理的交易列表；具体确认语义由服务实现约定。
+}
+
+// 接收业务侧充值和提现事件通知的 RPC 服务。
+service NotifierServices {
+  // 批量提交充值/提现事件，并返回逐笔确认信息。
+  rpc depositWithdrawNotify(depositWithdrawNotifyRequest) returns (depositWithdrawNotifyResponse) {}
+}

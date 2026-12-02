@@ -1,0 +1,21 @@
+// 使用 proto3 语法定义通用钱包协议类型。
+syntax = "proto3";
+
+// 本文件中消息和枚举所属的 Protobuf 命名空间。
+package wallet_proto;
+
+// Go 导入路径；生成文件的磁盘目录由 bin/compile.sh 的 --go_out 决定。
+option go_package = "wallet-proto/protobuf/pb/common";
+
+// 钱包 RPC 通用的业务处理结果码。
+enum ReturnCode{
+  SUCCESS = 0; // 请求已被服务端成功处理；具体业务结果仍以响应字段为准。
+  ERROR = 1; // 请求处理失败；详细原因通常由响应中的 msg/message 字段给出。
+}
+
+// 表示某条链或某种密钥格式的公钥。
+message PublicKey{
+  string type = 1; // 公钥类型或曲线/编码标识；取值约定由调用方与服务端共同定义。
+  string public_key = 2; // 公钥内容；建议调用方与服务端约定统一的十六进制或其他编码格式。
+}
+

@@ -1,0 +1,216 @@
+// 使用 proto3 语法定义密钥管理和交易签名协议。
+syntax = "proto3";
+
+// 本文件中签名消息和服务所属的 Protobuf 命名空间。
+package wallet_proto;
+
+// Go 导入路径；生成文件的磁盘目录由 bin/compile.sh 的 --go_out 决定。
+option go_package = "wallet-proto/protobuf/pb/walletsign";
+
+// 引入通用返回码定义。
+import "common.proto";
+
+// 查询指定链和资产类型所使用签名方式的请求。
+message ChainSignMethodRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  string asset_type = 4; // 资产或交易类型，用于区分所需签名规则。
+}
+
+// 链签名方式查询响应。
+message ChainSignMethodResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string message = 2; // 请求级说明或失败原因。
+  string sign_method = 3; // 服务端声明的签名方式标识或描述。
+}
+
+// 查询指定链交易数据结构的请求。
+message ChainSchemaRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  string asset_type = 4; // 资产或交易类型。
+}
+
+// 链交易 schema 查询响应。
+message ChainSchemaResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string message = 2; // 请求级说明或失败原因。
+  string schema = 3; // 交易结构或编码规则的描述文本；其格式由服务实现约定。
+}
+
+// 公钥导出结果。
+message ExportPublicKey {
+  string public_key = 1; // 未压缩格式的公钥。
+  string compress_public_key = 2; // 压缩格式的公钥；不适用时可按服务约定留空。
+}
+
+// 批量创建密钥对并导出公钥的请求。
+message CreateKeyPairAndExportPublicKeyRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识，用于选择相应密钥或公钥处理规则。
+  string network = 3; // 目标网络名称。
+  uint64 key_num = 4; // 请求创建的密钥对数量。
+}
+
+// 批量密钥对创建及公钥导出响应。
+message CreateKeyPairAndExportPublicKeyResponse{
+  ReturnCode code = 1; // 请求级处理结果码。
+  string message = 2; // 请求级说明或失败原因。
+  repeated ExportPublicKey public_key_list = 3; // 服务端生成并导出的公钥列表。
+}
+
+// 同时包含公钥和地址的派生结果。
+message ExportPublicKeyWithAddress {
+  string public_key = 1; // 未压缩格式的公钥。
+  string compress_public_key = 2; // 压缩格式的公钥；不适用时可按服务约定留空。
+  string address = 3; // 根据公钥和地址格式派生出的区块链地址。
+}
+
+// 批量创建密钥对并按指定格式导出地址的请求。
+message CreateKeyPairsWithAddressesRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  string address_format = 4; // 派生地址所使用的地址格式或账户标准。
+  uint64 key_num = 5; // 请求创建的密钥对数量。
+}
+
+// 批量密钥对、地址创建及导出响应。
+message CreateKeyPairsWithAddressesResponse{
+  ReturnCode code = 1; // 请求级处理结果码。
+  string message = 2; // 请求级说明或失败原因。
+  repeated ExportPublicKeyWithAddress public_key_addresses = 3; // 每个密钥对对应的公钥及地址列表。
+}
+
+// 参与交易签名的结构化业务交易信息。
+message TransactionBody {
+  string request_id = 1; // 业务侧请求唯一标识，用于关联交易和签名结果。
+  string from_address = 2; // 交易发送方地址。
+  string to_address = 3; // 交易接收方地址。
+  string amount = 4; // 转账金额的字符串表示，避免浮点精度损失。
+  string token_address = 5; // 代币合约地址；原生资产可按调用约定留空。
+}
+
+// 单笔待签名消息及其风险和钱包密钥校验信息。
+message SignTransactionMessage {
+  string public_key = 1; // 用于本次签名的公钥。
+  string message_hash = 2; // 待签名的消息哈希，具体编码由签名协议约定。
+  string risk_key_hash = 3; // 风控侧关联或校验的密钥哈希。
+  string wallet_key_hash = 4; // 钱包侧关联或校验的密钥哈希。
+  TransactionBody tx_body = 5; // 与待签消息关联的业务交易字段；可用于策略校验。
+}
+
+// 批量对指定消息哈希执行签名的请求。
+message SignTransactionsMessageRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  repeated SignTransactionMessage sign_txn_msg = 4; // 待签名消息及其校验信息列表。
+}
+
+// 单条消息对应的签名结果。
+message MsgWithSignature {
+  string message_hash = 1; // 被签名的消息哈希。
+  string signature = 2; // 对应消息哈希的签名内容。
+  bool is_success = 3; // true 表示该条签名成功。
+}
+
+// 批量消息签名的响应。
+message SignTransactionsMessageResponse {
+  ReturnCode Code = 1; // 请求级处理结果码。
+  string message = 2; // 请求级说明或失败原因。
+  string signature = 3; // 兼容单一签名场景的签名字段；批量场景以 msg_with_signature 为准。
+  repeated MsgWithSignature msg_with_signature = 4; // 各待签消息对应的签名结果。
+}
+
+
+// 已编码的单笔交易签名输入。
+message TransactionMessage {
+  string public_key = 1; // 用于签名该交易的公钥。
+  string wallet_key_hash = 2; // 钱包侧关联或校验的密钥哈希。
+  string risk_key_hash = 3; // 风控侧关联或校验的密钥哈希。
+  string tx_base64_body = 4; // Base64 编码的交易主体内容。
+}
+
+// 完整交易签名流程输出的一笔已签名交易。
+message TransactionWithSign {
+  string tx_message_hash = 1; // 待签交易消息的哈希。
+  string tx_hash = 2; // 已签名交易的链上哈希。
+  string signed_tx = 3; // 完整签名后的链上交易内容。
+}
+
+// 构建并签名一批交易的请求。
+message BuildAndSignTransactionsRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  repeated TransactionMessage tx_msg = 4; // 待构建并签名的交易列表。
+}
+
+// 构建并签名交易的响应。
+message BuildAndSignTransactionsResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string message = 2; // 请求级说明或失败原因。
+  repeated TransactionWithSign tx_with_sign = 3; // 各输入交易对应的签名结果列表。
+}
+
+// 请求对 EIP-7702 授权摘要进行签名。
+message Sign7702AuthRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  string public_key = 4; // 参与授权签名的公钥。
+  string wallet_key_hash = 5; // 钱包侧关联或校验的密钥哈希。
+  string auth_digest = 6; // EIP-7702 授权摘要，具体编码遵循目标链实现。
+}
+
+// EIP-7702 授权摘要签名响应。
+message Sign7702AuthResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string message = 2; // 请求级说明或失败原因。
+  string signature = 3; // 对授权摘要生成的签名。
+}
+
+// 请求对 ERC-4337 UserOperation 哈希进行签名。
+message SignUserOpRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  string public_key = 4; // 参与 UserOperation 签名的公钥。
+  string wallet_key_hash = 5; // 钱包侧关联或校验的密钥哈希。
+  string user_op_hash = 6; // ERC-4337 UserOperation 哈希，具体编码遵循目标链实现。
+}
+
+// ERC-4337 UserOperation 哈希签名响应。
+message SignUserOpResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string message = 2; // 请求级说明或失败原因。
+  string signature = 3; // 对 UserOperation 哈希生成的签名。
+}
+
+// 提供链签名配置、密钥导出及交易签名能力的钱包签名服务。
+service WalletSignService {
+  // 查询目标链和资产类型对应的签名方式。
+  rpc getChainSignMethod(ChainSignMethodRequest) returns(ChainSignMethodResponse) {}
+  // 查询目标链和资产类型对应的交易 schema。
+  rpc getChainSchema(ChainSchemaRequest) returns (ChainSchemaResponse) {}
+  // 批量生成公钥
+  // 创建指定数量的密钥对并返回公钥。
+  rpc createKeyPairsExportPublicKeyList(CreateKeyPairAndExportPublicKeyRequest) returns (CreateKeyPairAndExportPublicKeyResponse) {}
+  // 地址和公钥一起返回来
+  // 创建指定数量的密钥对，并同时返回对应地址。
+  rpc createKeyPairsWithAddresses(CreateKeyPairsWithAddressesRequest) returns (CreateKeyPairsWithAddressesResponse) {}
+  // --根据 32 字节的 hash 进行签名的过程--
+  // 对调用方提供的消息哈希批量签名。
+  rpc signTransactionsMessage(SignTransactionsMessageRequest) returns (SignTransactionsMessageResponse) {}
+  //-- 完整签名的流程--
+  // 从编码后的交易主体构建交易消息并完成签名。
+  rpc buildAndSignTransactions(BuildAndSignTransactionsRequest) returns (BuildAndSignTransactionsResponse);
+  // EIP-7702 + ERC-4337
+  // 对 EIP-7702 授权摘要执行签名。
+  rpc sign7702Authorization(Sign7702AuthRequest) returns (Sign7702AuthResponse);
+  // 对 ERC-4337 UserOperation 哈希执行签名。
+  rpc signUserOperation(SignUserOpRequest) returns (SignUserOpResponse);
+}

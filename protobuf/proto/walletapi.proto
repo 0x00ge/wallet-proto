@@ -1,0 +1,446 @@
+// 使用 proto3 语法定义面向区块链的钱包 API。
+syntax = "proto3";
+
+// 本文件中钱包 API 消息和服务所属的 Protobuf 命名空间。
+package wallet_proto;
+
+// 引入通用返回码和公钥定义。
+import "common.proto";
+
+
+// Go 导入路径；生成文件的磁盘目录由 bin/compile.sh 的 --go_out 决定。
+option go_package = "wallet-proto/protobuf/pb/walletapi";
+
+
+
+// 通用交易状态枚举；其数值是协议的一部分，不应随意调整。
+enum TxStatus {
+  // 尚未找到对应交易。
+  NotFound = 0;
+  // 交易已提交但仍在处理中或等待链上确认。
+  Pending = 1;
+  // 交易已失败。
+  Failed = 2;
+  // 交易已成功。
+  Success = 3;
+  // 交易状态不属于上述已知状态。
+  Other = 4;
+}
+
+// 常用的通用 API 响应结构。
+message CommonResponse {
+  ReturnCode code = 1; // 请求处理结果码。
+  string msg = 2; // 结果说明或失败原因。
+}
+
+// 区块链节点或服务的访问端点。
+message EndPoint {
+  string url = 1; // 端点 URL，通常包含协议、主机和端口。
+}
+
+// 钱包 API 支持的一条区块链及其网络配置。
+message SupportChain {
+  string chain_name = 1; // 链的名称或可读标识。
+  string chain_id = 2; // 链的唯一标识；具体编码格式由系统约定。
+  string network = 3; // 网络名称，例如主网或测试网。
+  repeated EndPoint end_point = 4; // 该链可用的访问端点列表。
+}
+
+// 查询当前调用方可用链列表的请求。
+message SupportChainRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+}
+
+// 支持链查询响应。
+message SupportChainResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  repeated SupportChain chains = 3; // 当前调用方可访问的链列表。
+}
+
+// 地址及其关联公钥和地址类别。
+message Addresses {
+  string address = 1; // 区块链地址文本。
+  string public_key = 2; // 与地址对应的公钥文本。
+  string type = 3; // 地址或密钥类型；例如账户模型/曲线等类别由实现定义。
+}
+
+// 根据公钥和指定链格式派生地址的请求。
+message ConvertAddressesRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称，例如主网或测试网。
+  string address_format = 4; // 希望生成的地址格式或账户标准。
+  repeated PublicKey public_key = 5; // 待转换的公钥列表。
+}
+
+// 公钥地址转换结果。
+message ConvertAddressesResponse{
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  repeated Addresses address = 3; // 每个输入公钥对应的地址信息。
+}
+
+// 单个地址的格式及有效性检查结果。
+message AddressesValid {
+  string address = 1; // 被检查的区块链地址文本。
+  string type = 2; // 地址所属类型或格式类别。
+  bool valid = 3; // true 表示地址符合目标链和网络的格式要求。
+}
+
+// 批量检查地址有效性的请求。
+message ValidAddressesRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  repeated Addresses addresses = 4; // 待检查的地址及其类型列表。
+}
+
+// 批量地址检查响应。
+message ValidAddressesResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  repeated AddressesValid address_valid = 3; // 各地址的独立校验结果。
+}
+
+// 查询链上最新区块的请求。
+message LastestBlockRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+}
+
+// 最新区块查询响应。
+message LastestBlockResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  uint64 height = 3; // 最新区块高度。
+  string hash = 4; // 最新区块哈希。
+  string parent_hash = 5; // 最新区块的父区块哈希。
+  uint64 timestamp = 6; // 区块时间戳；单位及纪元基准由服务实现约定，通常为 Unix 秒或毫秒。
+}
+
+// 交易中一笔资金来源的地址及金额信息。
+message FromAddress {
+  string address = 1; // 资金来源地址。
+  string amount = 2; // 从该地址转出的金额；使用字符串避免浮点精度损失。
+  string meta_data = 3; // 地址或转账扩展信息；结构由对应链适配器定义。
+}
+
+// 交易中一笔资金接收方的地址及金额信息。
+message ToAddress {
+  string address = 1; // 资金接收地址。
+  string amount = 2; // 转入该地址的金额；使用字符串避免浮点精度损失。
+  string meta_data = 3; // 地址或转账扩展信息；结构由对应链适配器定义。
+}
+
+// 链上交易的标准化摘要信息。
+message TransactionList {
+  string tx_hash = 1; // 链上交易哈希。
+  string fee = 2; // 交易手续费；数值和单位由链适配器约定。
+  uint32 status = 3; // 交易状态编码；具体映射由服务实现约定，参见 TxStatus 的通用定义。
+  uint32 txType = 4; // 交易类型编码；类型集合由链适配器约定。
+  string contract_address = 5; // 交易涉及的代币合约地址；原生币交易可为空。
+  repeated FromAddress from = 6; // 交易的一个或多个资金来源。
+  repeated ToAddress to = 7; // 交易的一个或多个资金接收方。
+  string block_hash = 8; // 交易所在区块哈希。
+  uint64 block_height = 9; // 交易所在区块高度。
+  uint32 log_index = 10; // 交易日志在区块或交易中的索引；具体索引语义由链适配器定义。
+  string transfer_kind = 11; // 转账类别或标准标识，例如原生币、代币转账等；取值由实现约定。
+}
+
+// 按区块高度或哈希查询单个区块的请求。
+message BlockRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  string hash_height = 4; // 区块高度或区块哈希的字符串表示，由 is_block_hash 指定解释方式。
+  bool is_block_hash = 5; // true 表示 hash_height 是区块哈希；false 表示它是区块高度。
+}
+
+// 区块头的基础信息。
+message BlockHeaderInfo {
+  string height = 1; // 区块高度的字符串表示。
+  string hash = 2; // 区块哈希。
+  string parent_hash = 3; // 父区块哈希。
+  uint64 timestamp = 4; // 区块时间戳；单位及纪元基准由服务实现约定。
+}
+
+// 按连续高度范围批量查询区块的请求。
+message BatchBlockRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  string next_height = 4; // 查询范围的起始高度（包含）；使用字符串兼容不同链的高度表示。
+  string end_height = 5; // 查询范围的结束高度；是否包含末尾由服务实现约定。
+  bool with_transactions = 6; // true 表示响应中同时包含区块交易；false 表示仅返回区块头。
+}
+
+// 单个区块查询结果，包含区块头以及交易列表。
+message BlockResponse{
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  string height = 3; // 区块高度的字符串表示。
+  string hash = 4; // 区块哈希。
+  string parent_hash = 5; // 父区块哈希。
+  uint64 timestamp = 6; // 区块时间戳；单位及纪元基准由服务实现约定。
+  repeated TransactionList transactions = 7; // 区块内标准化后的交易列表。
+}
+
+// 批量查询响应中携带交易明细的单个区块。
+message BlockWithTransactions {
+  string height = 1; // 区块高度的字符串表示。
+  string hash = 2; // 区块哈希。
+  string parent_hash = 3; // 父区块哈希。
+  uint64 timestamp = 4; // 区块时间戳；单位及纪元基准由服务实现约定。
+  repeated TransactionList transactions = 5; // 当前区块包含的标准化交易列表。
+}
+
+// 连续区块批量查询响应。
+message BatchBlockResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  repeated BlockHeaderInfo headers = 3; // 查询范围内的区块头列表。
+  repeated BlockWithTransactions blocks = 4; // 请求启用 with_transactions 时返回的区块和交易明细。
+}
+
+// 按交易哈希查询单笔交易的请求。
+message TransactionByHashRequest{
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  string hash = 4; // 待查询的交易哈希。
+}
+
+// 按交易哈希查询的响应。
+message TransactionByHashResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  TransactionList transaction = 3; // 查询到的标准化交易信息；未找到时如何表示由服务实现约定。
+}
+
+// 按地址查询交易历史的请求。
+message TransactionByAddressRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  string address = 4; // 要查询交易历史的地址。
+  string contract_address = 5; // 可选代币合约地址；用于将结果限制在指定代币范围。
+  uint64 page = 6; // 分页页码；从 0 还是 1 开始由服务实现约定。
+  uint64 page_size = 7; // 每页最多返回的交易数。
+}
+
+// 按地址查询交易历史的响应。
+message TransactionByAddressResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  repeated TransactionList transaction = 3; // 当前页的标准化交易列表。
+}
+
+// 查询账户原生资产或指定代币余额的请求。
+message AccountBalanceRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  string address = 4; // 要查询余额的账户地址。
+  string contract_address = 5; // 代币合约地址；留空时通常表示查询原生资产余额。
+}
+
+// 账户余额查询响应。
+message AccountBalanceResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  string network = 3; // 实际执行查询的网络名称。
+  string balance = 4; // 账户余额的字符串表示；单位和是否为最小单位由服务实现约定。
+}
+
+// 以链专属原始编码承载的一笔已构建交易。
+message RawTransaction {
+  string raw_tx = 1; // 原始交易内容；具体编码通常为十六进制或链适配器约定的格式。
+}
+
+// 广播一批原始交易的请求。
+message SendTransactionsRequest{
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  repeated RawTransaction raw_tx = 4; // 待广播的原始交易列表。
+}
+
+// 单笔原始交易广播结果。
+message RawTransactionReturn {
+  string tx_hash = 1; // 广播交易对应的链上交易哈希；失败时可能为空。
+  bool is_success = 2; // true 表示服务端成功提交该笔交易。
+  string message = 3; // 单笔交易的提交结果说明或失败原因。
+}
+
+// 批量广播交易的响应。
+message SendTransactionResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  repeated RawTransactionReturn txn_ret = 3; // 每笔输入交易对应的广播结果。
+}
+
+// 查询目标链交易构造格式或 schema 的请求。
+message TransactionSchemaRequest{
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+}
+
+// 交易 schema 查询响应。
+message TransactionSchemaResponse{
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  string schema = 3; // 交易格式描述；内容结构由对应链适配器定义。
+}
+
+// Base64 编码的交易载荷。
+message Base64Transaction  {
+  string base64_tx = 1; // Base64 编码后的待解析或待签名交易内容。
+}
+
+// 从未签名交易解析出的待签名消息或哈希。
+message UnsignedTransactionMessageHash {
+  string unsigned_tx = 1; // 未签名交易对应的消息内容或消息哈希；具体形式由链适配器定义。
+}
+
+// 请求解析一批 Base64 未签名交易，提取待签名内容。
+message UnSignTransactionRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  repeated Base64Transaction base64_txn = 4; // 待解析的 Base64 交易列表。
+}
+
+// 未签名交易解析响应。
+message UnSignTransactionResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  repeated UnsignedTransactionMessageHash unsigned_txn = 3; // 各输入交易解析出的待签名消息或哈希。
+}
+
+// 待由钱包服务签名的交易及其签名材料。
+message Base64TransactionWithSignature {
+  string base64_tx = 1; // Base64 编码的交易或待签名交易体。
+  string signature = 2; // 对应交易的签名内容。
+  string public_key = 3; // 生成该签名的公钥。
+}
+
+// 单笔交易签名组装结果。
+message SignedTxWithHash {
+  string signed_tx = 1; // 签名组装后的链上交易内容。
+  string tx_hash = 2; // 已签名交易的哈希。
+  bool is_success = 3; // true 表示该笔交易成功完成签名和组装。
+}
+
+// 使用外部签名和公钥组装一批已签名交易的请求。
+message SignedTransactionRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  repeated Base64TransactionWithSignature txn_with_signature = 4; // 带签名及公钥的交易列表。
+}
+
+// 已签名交易组装响应。
+message SignedTransactionResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  repeated SignedTxWithHash signed_txn = 3; // 各输入交易对应的已签名交易和哈希。
+}
+
+// 一个允许授权合约地址条目。
+message ApproveContractList {
+  string address = 1; // 已授权或允许列表中的合约地址。
+}
+
+// 查询指定账户授权合约列表的请求。
+message AddressApproveListRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  string address = 4; // 被查询授权信息的账户地址。
+}
+
+// 账户授权合约列表查询响应。
+message AddressApproveListResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  repeated ApproveContractList contracts = 3; // 服务端返回的授权合约地址列表。
+}
+
+// 构建由服务代付 gas 的代币转账请求。
+message SponsoredTransferRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  string from_address = 4; // 发起转账的账户地址。
+  string to_address = 5; // 收款账户地址。
+  string amount = 6; // 转账金额的字符串表示，避免浮点精度损失。
+  string token_address = 7; // 转账代币合约地址；具体资产类型由服务实现约定。
+  string request_id = 8; // 业务侧请求唯一标识，用于追踪和防止重复提交。
+}
+
+// sponsored transfer 构建阶段返回的待签名数据。
+message SponsoredTransferBuildResponse {
+  ReturnCode code = 1; // 请求级处理结果码。
+  string msg = 2; // 请求级说明或失败原因。
+  string user_op_hash = 3; // 待签名 UserOperation 的哈希。
+  string auth_digest = 4; // EIP-7702 授权需要签名的摘要。
+  string user_op_json = 5; // 待提交的 UserOperation JSON 文本。
+}
+
+// 提交已签名授权和 UserOperation 的 sponsored transfer 请求。
+message SponsoredTransferSendRequest {
+  string consumer_token = 1; // 调用方身份凭证；应通过安全通道传输并避免写入日志。
+  string chain_id = 2; // 目标链的唯一标识。
+  string network = 3; // 目标网络名称。
+  string user_op_json = 4; // 构建阶段返回的 UserOperation JSON。
+  string auth_signature = 5; // 对 EIP-7702 授权摘要生成的签名。
+  string user_op_signature = 6; // 对 UserOperation 哈希生成的签名。
+}
+
+// 提供多链查询、地址处理、交易构建和广播能力的钱包 API 服务。
+service WalletApiGateWayService {
+  // 链的支持层面
+  // 查询当前调用方可使用的链及其访问端点。
+  rpc getSupportChains(SupportChainRequest) returns (SupportChainResponse) {}
+
+  // 地址层面的
+  // 将公钥按指定链和地址格式转换为区块链地址。
+  rpc convertAddresses(ConvertAddressesRequest) returns(ConvertAddressesResponse){}
+  // 批量校验地址在指定链和网络下是否有效。
+  rpc validAddresses(ValidAddressesRequest) returns(ValidAddressesResponse){}
+
+  // 获取数据
+  // 查询指定链和网络的最新区块。
+  rpc getLastestBlock(LastestBlockRequest) returns (LastestBlockResponse) {}
+  // 根据高度或哈希查询单个区块。
+  rpc getBlock(BlockRequest) returns (BlockResponse) {}
+  // 按高度范围批量查询区块头，可选同时返回交易明细。
+  rpc getBatchBlock(BatchBlockRequest) returns (BatchBlockResponse) {}
+  // 按交易哈希查询单笔链上交易。
+  rpc getTransactionByHash (TransactionByHashRequest) returns (TransactionByHashResponse) {}
+  // 按账户地址分页查询链上交易历史。
+  rpc getTransactionByAddress (TransactionByAddressRequest) returns (TransactionByAddressResponse) {}
+  // 查询账户的原生资产或指定代币余额。
+  rpc getAccountBalance(AccountBalanceRequest) returns (AccountBalanceResponse) {}
+  // 构建发送交易
+  // 广播一批已构建的原始交易。
+  rpc sendTransaction(SendTransactionsRequest) returns (SendTransactionResponse) {}
+  // 获取指定链的交易构造 schema。
+  rpc buildTransactionSchema(TransactionSchemaRequest)returns(TransactionSchemaResponse){}
+  // 解析未签名交易并提取待签名消息。
+  rpc buildUnSignTransaction(UnSignTransactionRequest) returns(UnSignTransactionResponse){}
+  // 根据签名材料组装完整的已签名交易。
+  rpc buildSignedTransaction(SignedTransactionRequest) returns(SignedTransactionResponse){}
+  // Web3 钱包扩展
+  // 查询指定账户的授权合约列表。
+  rpc getAddressApproveList(AddressApproveListRequest) returns(AddressApproveListResponse){}
+  // EIP-7702 + ERC-4337 sponsored transfer
+  // 构建代付转账并返回待签名的授权摘要与 UserOperation。
+  rpc buildSponsoredTransfer(SponsoredTransferRequest) returns (SponsoredTransferBuildResponse) {}
+  // 提交已签名的授权和 UserOperation，并广播 sponsored transfer。
+  rpc sendSponsoredTransfer(SponsoredTransferSendRequest) returns (SendTransactionResponse) {}
+}
+
