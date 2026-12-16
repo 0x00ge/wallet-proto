@@ -1,5 +1,11 @@
 #!/bin/bash
 
+# Resolve all input and output paths from the repository root, regardless of
+# the directory from which this script is invoked.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$PROJECT_ROOT" || exit 1
+
 function exit_if() {
     extcode=$1
     msg=$2
